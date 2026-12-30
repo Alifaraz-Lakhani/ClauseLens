@@ -1,0 +1,22 @@
+Zycus Standard Contract Playbook
+
+1. Liability cap must not exceed 12 months of fees paid under the agreement.
+Rationale: Uncapped or excessive liability exposure is a standard deal-breaker for procurement contracts.
+
+2. Termination for convenience requires at least 30 days' written notice.
+Rationale: Shorter notice periods don't give enough time to transition critical procurement workflows.
+
+3. Auto-renewal terms must include a notice period of at least 30 days before renewal, and must be cancellable without penalty.
+Rationale: Silent auto-renewals with penalties trap the company into unwanted terms.
+
+4. Data ownership: all data processed under the agreement remains the property of Zycus (or its customer, where applicable).
+Rationale: Ambiguous data ownership clauses create downstream compliance and IP risk.
+
+5. Indemnification must be mutual, not one-sided.
+Rationale: One-sided indemnification unfairly shifts risk onto Zycus.
+
+6. Payment terms should be Net 30 or longer; anything shorter needs escalation.
+Rationale: Shorter payment cycles create working-capital strain and are non-standard.
+
+7. Governing law/jurisdiction should be a mutually neutral or Zycus-favorable jurisdiction, not automatically the counterparty's home jurisdiction.
+Rationale: Unfavorable jurisdiction increases legal cost and risk if disputes arise.
