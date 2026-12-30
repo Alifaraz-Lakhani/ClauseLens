@@ -13,12 +13,17 @@ from clauselens.models import Check, CheckState, Confidence, Decision, Run, Seve
 from clauselens.pipeline import PLACEHOLDER, analyze, can_accept, revise_clause
 from clauselens.report import render_report, review_status
 
-EXAMPLES = Path(__file__).resolve().parent / "examples"
+APP_DIR = Path(__file__).resolve().parent
+EXAMPLES = APP_DIR / "examples"
 SEVERITIES = [Severity.HIGH, Severity.MEDIUM, Severity.LOW, Severity.UNASSESSED]
 STATUS_MARKS = {"Complete": "✓", "Attention": "!", "Skipped": "–"}
 CHECK_MARKS = {CheckState.PASSED: "✓", CheckState.FAILED: "✕", CheckState.REVIEW: "!"}
 
-st.set_page_config(page_title="ClauseLens | Contract Review", page_icon="📄", layout="wide")
+st.set_page_config(
+    page_title="ClauseLens | Contract Review",
+    page_icon=str(APP_DIR / "assets" / "favicon.png"),
+    layout="wide",
+)
 st.markdown(
     """
     <style>
