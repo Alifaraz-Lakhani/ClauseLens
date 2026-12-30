@@ -10,7 +10,7 @@ from streamlit.errors import StreamlitSecretNotFoundError
 from clauselens.agents import AgentError, GroqAgents, configuration
 from clauselens.documents import DocumentError
 from clauselens.models import Check, CheckState, Confidence, Decision, Run, Severity, Stage
-from clauselens.pipeline import analyze, can_accept
+from clauselens.pipeline import PLACEHOLDER, analyze, can_accept, revise_clause
 from clauselens.report import render_report, review_status
 
 EXAMPLES = Path(__file__).resolve().parent / "examples"
@@ -94,6 +94,43 @@ def _change_decision(run: Run, clause_id: str, decision: Decision):
         review.decision = decision
 
 
+def _slot_key(key, label):
+    return f"input-{key}-{sha256(label.encode()).hexdigest()}"
+
+
+def _commit_edit(run, clause_id, key):
+    template = st.session_state[f"language-{key}"]
+    inputs = {
+        label: st.session_state.get(_slot_key(key, label), "")
+        for label in PLACEHOLDER.findall(template)
+    }
+    revise_clause(run, clause_id, template, inputs, st.session_state.get(f"basis-{key}", ""))
+
+
+def _editor(run, review, key):
+    if not st.checkbox("Edit replacement", key=f"edit-{key}"):
+        return
+    revision = review.revision
+    callback = dict(on_change=_commit_edit, args=(run, review.clause.id, key))
+    template = st.text_area(
+        "Replacement language", value=revision.template if revision else review.replacement,
+        key=f"language-{key}", max_chars=9000, height=140,
+        help="Commit an edit to revalidate it and reset the previous decision.", **callback,
+    )
+    for label in dict.fromkeys(PLACEHOLDER.findall(template)):
+        st.text(f"Value for [{label}]")
+        st.text_input(
+            "Reviewer-provided value", value=revision.inputs.get(label, "") if revision else "",
+            key=_slot_key(key, label), max_chars=500, label_visibility="collapsed", **callback,
+        )
+    st.text_area(
+        "Reviewer-provided context", value=revision.note if revision else "", key=f"basis-{key}",
+        help="Record the missing information and how you confirmed it against the playbook.",
+        max_chars=1500, **callback,
+    )
+    st.caption("Reviewer-provided facts are recorded as human input. Qualitative judgments may still require review.")
+
+
 def _results(run):
     finding_reviews = [review for review in run.reviews if review.findings]
     needs_review = sum(review.decision == Decision.REVIEW for review in run.reviews) + len(run.coverage)
@@ -155,8 +192,19 @@ def _results(run):
                 st.markdown("**Original language**")
                 st.markdown(f'<p class="cl-copy">{previous}</p>', unsafe_allow_html=True)
             with proposed_col:
-                st.markdown("**Proposed language**")
+                st.markdown("**Reviewer revision**" if review.revision else "**AI-proposed language**")
                 st.markdown(f'<p class="cl-copy">{replacement}</p>', unsafe_allow_html=True)
+            key = f"{st.session_state.get('run_number', 0)}-{clause.id}"
+            if review.revision:
+                st.markdown("**Original AI proposal**")
+                _clause_text(review.revision.ai_language)
+                if review.revision.note:
+                    st.text(f"Reviewer context · {review.revision.note}")
+                for check in review.revision.ai_checks:
+                    if check.name == "Drafting context":
+                        st.text(f"Original AI question · {check.detail}")
+            if review.replacement or review.revision:
+                _editor(run, review, key)
             if review.findings:
                 st.markdown("**Evidence and validation**")
             for finding in review.findings:
@@ -172,12 +220,13 @@ def _results(run):
             for check in review.aligned_checks:
                 _check(check)
             if review.draft_checks:
-                st.markdown("**Replacement validation**")
+                st.markdown("**Revised clause validation**" if review.revision else "**Replacement validation**")
                 for check in review.draft_checks:
                     _check(check)
+                if review.revision and not can_accept(review):
+                    st.caption("Needs human review. Acceptance is blocked until the revised clause clears the checks above.")
             if review.replacement:
                 accept, reject, queue, _ = st.columns([1, 1, 1.4, 2])
-                key = f"{st.session_state.get('run_number', 0)}-{clause.id}"
                 accept.button(
                     "Accept", key=f"accept-{key}", disabled=not can_accept(review) or review.decision == Decision.ACCEPTED,
                     type="primary", on_click=_change_decision, args=(run, clause.id, Decision.ACCEPTED),

@@ -1,4 +1,5 @@
 from collections import defaultdict
+import re
 from collections.abc import Callable, Iterable
 from typing import Protocol, TypeVar
 
@@ -6,7 +7,7 @@ from .agents import AgentError
 from .documents import parse_contract, parse_playbook, read_document
 from .models import (
     Check, CheckState as State, Clause, ClauseReview, Confidence, Decision, Detection, Draft, Drafts,
-    Finding, Observation, Rule, Run, Stage,
+    Finding, Observation, ReviewerRevision, Rule, Run, Stage,
 )
 from .validation import (
     applicability, assess_pair, check_replacement, document_conflicts, limit_from, numeric_check, numeric_edit_guidance,
@@ -82,7 +83,7 @@ def _evaluate_draft(review: ClauseReview, draft: Draft, rules: list[Rule], claus
     review.draft_checks = check_replacement(review.clause, draft.replacement, rules, targeted)
     if draft.unresolved:
         review.draft_checks.append(Check(name="Drafting context", state=State.REVIEW, detail=draft.unresolved))
-    if can_accept(review):
+    if draft.replacement and (review.revision or can_accept(review)):
         substituted = [
             clause.model_copy(update={"text": draft.replacement}) if clause.id == draft.clause_id else clause
             for clause in clauses
@@ -316,6 +317,8 @@ def analyze(
 
 
 def can_accept(review: ClauseReview) -> bool:
+    if review.revision and (not review.draft_checks or any(check.state != State.PASSED for check in review.draft_checks)):
+        return False
     blocked = {"Draft completeness", "Drafting context", "Replacement language", "Draft preservation", "Document consistency"}
     return bool(review.replacement) and not any(
         check.state == State.FAILED or (check.state == State.REVIEW and (
@@ -323,3 +326,49 @@ def can_accept(review: ClauseReview) -> bool:
         ))
         for check in review.draft_checks
     )
+
+
+PLACEHOLDER = re.compile(r"\[([^\[\]\r\n]{1,120})\]")
+
+
+def revise_clause(run: Run, clause_id: str, template: str, inputs: dict[str, str], note: str) -> None:
+    """Commit one reviewer edit and recheck it locally against the original sources."""
+    review = next(item for item in run.reviews if item.clause.id == clause_id)
+    previous = review.revision
+    if previous is None and not review.replacement:
+        raise ValueError("A proposed replacement is required before editing.")
+    slots = set(PLACEHOLDER.findall(template))
+    values = {key: value.strip() for key, value in inputs.items() if key in slots and value.strip()}
+    language = PLACEHOLDER.sub(lambda match: values.get(match[1], match[0]), template).strip()
+    revision = ReviewerRevision(
+        ai_language=previous.ai_language if previous else review.replacement,
+        ai_checks=previous.ai_checks if previous else list(review.draft_checks),
+        template=template, inputs=values, note=note,
+    )
+    if revision == previous or (not previous and language == review.replacement and not values and not note.strip()):
+        return
+    review.revision = revision
+    review.decision = Decision.REVIEW
+    review.replacement = language
+    review.draft_checks = [Check(name="Replacement language", state=State.REVIEW, detail="Validation is incomplete.")]
+    if len(language) > 9000:
+        review.draft_checks[0].detail = "Shorten the revised clause to 9,000 characters before validation."
+        return
+    # Filling a text placeholder resolves that omission. An accompanying free-text
+    # question may describe a separate approval or external fact.
+    question = next((c.detail for c in revision.ai_checks if c.name == "Drafting context"), "")
+    _evaluate_draft(
+        review, Draft(clause_id=clause_id, replacement=language, unresolved=""),
+        run.rules, [item.clause for item in run.reviews],
+    )
+    if question:
+        detail = question
+        if values or revision.note:
+            detail = f"Reviewer input recorded. The original context request still requires human judgment: {question}"
+        review.draft_checks.append(Check(name="Drafting context", state=State.REVIEW, detail=detail))
+    rule_ids = {rule.id for rule in run.rules}
+    if not any(f.draft_eligible and f.rule_id in rule_ids for f in review.findings):
+        review.draft_checks.append(Check(name="Source findings", state=State.REVIEW,
+                                         detail="An eligible finding tied to a playbook rule is required."))
+    if can_accept(review):
+        review.decision = Decision.PENDING

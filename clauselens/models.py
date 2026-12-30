@@ -88,6 +88,14 @@ class Finding(Model):
     draft_eligible: bool = False
 
 
+class ReviewerRevision(Model):
+    ai_language: str
+    ai_checks: list[Check]
+    template: str
+    inputs: dict[str, str]
+    note: str
+
+
 class ClauseReview(Model):
     clause: Clause
     findings: list[Finding] = Field(default_factory=list)
@@ -95,6 +103,7 @@ class ClauseReview(Model):
     replacement: str = ""
     draft_checks: list[Check] = Field(default_factory=list)
     decision: Decision = Decision.PENDING
+    revision: ReviewerRevision | None = None
 
 
 class Stage(Model):

@@ -9,7 +9,7 @@ from .text import xml_text
 
 
 def review_status(review: ClauseReview) -> str:
-    if not review.findings and not review.replacement:
+    if not review.findings and not review.replacement and not review.revision:
         return "No deviation recorded"
     return review.decision.value
 
@@ -43,11 +43,25 @@ def render_report(run: Run) -> bytes:
         table = document.add_table(rows=2, cols=2)
         table.style = "Light Shading Accent 1"
         table.cell(0, 0).text = "Original language"
-        table.cell(0, 1).text = "Proposed language"
+        table.cell(0, 1).text = "Reviewer revision" if review.revision else "AI-proposed language"
         table.cell(1, 0).text = xml_text(review.clause.text)
         table.cell(1, 1).text = xml_text(review.replacement) or "No replacement available."
         if review.replacement:
             table.cell(1, 1).paragraphs[0].runs[0].font.color.rgb = RGBColor.from_string("155F4B")
+        if review.revision:
+            revision = review.revision
+            document.add_heading("Original AI proposal", 3)
+            document.add_paragraph(xml_text(revision.ai_language))
+            for check in revision.ai_checks:
+                if check.name == "Drafting context":
+                    document.add_paragraph(xml_text(f"AI requested information: {check.detail}"))
+            document.add_heading("Reviewer input", 3)
+            for label, value in revision.inputs.items():
+                document.add_paragraph(xml_text(f"[{label}] — {value} (reviewer supplied)"))
+            if revision.note:
+                document.add_paragraph(xml_text(revision.note))
+            document.add_paragraph("Reviewer-provided facts reflect the reviewer's judgment.")
+            document.add_paragraph(f"Final review decision: {review.decision.value}")
         for finding in review.findings:
             summary = document.add_paragraph()
             summary.add_run(xml_text(f"{finding.rule_id or 'Review item'} · {finding.severity} risk · {finding.confidence}")).bold = True
@@ -58,7 +72,11 @@ def render_report(run: Run) -> bytes:
                 document.add_paragraph(xml_text(f"Playbook evidence: “{finding.rule_quote}”"))
             for check in finding.checks:
                 document.add_paragraph(xml_text(f"{check.state} · {check.name} — {check.detail}"), style="List Bullet")
-        for check in [*review.aligned_checks, *review.draft_checks]:
+        for check in review.aligned_checks:
+            document.add_paragraph(xml_text(f"{check.state} · {check.name} — {check.detail}"), style="List Bullet")
+        if review.revision:
+            document.add_heading("Revised clause validation", 3)
+        for check in review.draft_checks:
             document.add_paragraph(xml_text(f"{check.state} · {check.name} — {check.detail}"), style="List Bullet")
     output = BytesIO()
     document.save(output)

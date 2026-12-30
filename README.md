@@ -58,4 +58,6 @@ For the original Track B sample, a three-month liability cap satisfies the playb
 
 ## Interview walkthrough
 
+In a clause with a proposal, select **Edit replacement** to revise its wording, fill bracketed placeholders, or record the basis for a reviewer-supplied value. Committing a change resets the clause decision and reruns the local checks against the original contract and playbook. Qualitative judgments and external approval questions stay in human review. The Word report includes the AI proposal, current revision, reviewer inputs, validation results, and final decision. Edits live in the current Streamlit session.
+
 Open the term and termination clause and show how two findings produce one replacement. Open payment to show why a verified finding can still require escalation. Then open liability to show the upper-bound comparison and governing law to show the unresolved venue. Accept a usable edit and download the report. [Development log](DEVELOPMENT_LOG.md)
