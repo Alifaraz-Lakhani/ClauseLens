@@ -68,23 +68,22 @@ def read_document(filename: str, data: bytes) -> list[str]:
 
 
 def _body(lines: list[str], role: str) -> list[str]:
-    safe = []
-    for line in lines:
-        if REFERENCE.match(line.lstrip("#* ")):
-            break
-        safe.append(line)
-    if any(PACK_TITLE.match(line) for line in safe[:3]):
-        playbook = next((index for index, line in enumerate(safe) if PACK_PLAYBOOK.match(line)), None)
-        contract = next((index for index, line in enumerate(safe) if PACK_CONTRACT.match(line)), None)
-        if playbook is None or contract is None or playbook >= contract:
-            raise DocumentError("The sample pack is missing its playbook or contract heading.")
-        if role == "playbook":
-            return [line.split(" | ", 1)[0] for line in safe[playbook + 1:contract]]
-        body = safe[contract + 1:]
-        if body and body[0].lower().startswith("this is a simplified vendor services agreement as proposed"):
-            body = body[1:]
-        return body
-    return safe
+    if not any(PACK_TITLE.match(line) for line in lines[:3]):
+        return lines
+    playbook = next((index for index, line in enumerate(lines) if PACK_PLAYBOOK.match(line)), None)
+    contract = next((index for index, line in enumerate(lines) if PACK_CONTRACT.match(line)), None)
+    if playbook is None or contract is None or playbook >= contract:
+        return lines
+    if role == "playbook":
+        return [line.split(" | ", 1)[0] for line in lines[playbook + 1:contract]]
+    end = next((
+        index for index in range(contract + 1, len(lines))
+        if REFERENCE.match(lines[index].lstrip("#* "))
+    ), len(lines))
+    body = lines[contract + 1:end]
+    if body and body[0].lower().startswith("this is a simplified vendor services agreement as proposed"):
+        body = body[1:]
+    return body
 
 
 def parse_contract(lines: list[str]) -> list[Clause]:

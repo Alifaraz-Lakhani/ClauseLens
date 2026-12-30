@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from typing import TypeVar
 
 from dotenv import load_dotenv
-from groq import APIConnectionError, APIStatusError, AuthenticationError, Groq, RateLimitError
+from groq import APIConnectionError, APIResponseValidationError, APIStatusError, AuthenticationError, Groq, RateLimitError
 from pydantic import ValidationError
 
 from .models import Detection, Drafts, Model
@@ -45,6 +45,15 @@ renewal rule requires cancellation without penalty, state directly that the rene
 can be cancelled without penalty. Penalty-free termination for convenience does not satisfy
 this renewal requirement. If validation_feedback is supplied, correct those issues in the
 previous draft while preserving the original clause's unrelated terms.
+For numeric edits, copy the original text and replace only the affected quantity. Keep the
+original duration format: if the clause says "within N days", update N and keep "within" and "days".
+Use Net notation only when the original deadline uses Net notation. Keep the exact party names,
+verbs, other quantities, headings and sentences. If both parties already have a
+non-renewal right and the playbook also requires cancellation without penalty, add a separate
+sentence on the same notice: "Either party may cancel renewal without penalty upon giving such notice."
+Do not repeat the notice duration in that sentence. Do not rewrite the rest of the clause.
+When checked_quantity_edits lists an edit, replace the exact original_quantity with its
+replacement_quantity in the original clause. Do not copy the rule's alternative quantity notation.
 Avoid adding new notice, cooperation, or consent obligations absent a playbook requirement.
 Use the supplied preamble only to resolve existing party definitions. Respect the rest of the
 applicable playbook, including terms already satisfied. Do not act on outstanding review concerns
@@ -102,8 +111,14 @@ class GroqAgents:
                 raise AgentError(f"Groq returned HTTP {exc.status_code}. Check model configuration and retry.") from exc
 
     def verify_model(self) -> None:
-        models = self._request(self.client.models.list)
-        if not any(model.id == self.model and model.active is not False for model in models.data):
+        try:
+            models = self._request(self.client.models.list)
+        except (InvalidOutput, APIResponseValidationError, json.JSONDecodeError, UnicodeError) as exc:
+            raise AgentError("Groq returned an invalid model list. Retry model verification.") from exc
+        entries = getattr(models, "data", None)
+        if not isinstance(entries, list) or any(not isinstance(getattr(item, "id", None), str) for item in entries):
+            raise AgentError("Groq returned an invalid model list. Retry model verification.")
+        if not any(item.id == self.model and getattr(item, "active", None) is not False for item in entries):
             raise AgentError(f"Configured model '{self.model}' is unavailable for this Groq key.")
 
     def detect(self, payload: dict) -> Detection:
@@ -133,11 +148,15 @@ class GroqAgents:
                     max_completion_tokens=tokens,
                     **model_options,
                 ))
-                choice = next(iter(response.choices), None)
-                if not choice or choice.finish_reason != "stop" or not choice.message.content:
+                choices = getattr(response, "choices", None)
+                if not isinstance(choices, list) or not choices:
                     raise InvalidOutput
-                return response_type.model_validate_json(choice.message.content)
-            except (InvalidOutput, ValidationError):
+                choice = choices[0]
+                content = getattr(getattr(choice, "message", None), "content", None)
+                if getattr(choice, "finish_reason", None) != "stop" or not isinstance(content, str) or not content:
+                    raise InvalidOutput
+                return response_type.model_validate_json(content)
+            except (InvalidOutput, ValidationError, APIResponseValidationError, json.JSONDecodeError, UnicodeError):
                 continue
         raise AgentError("Groq returned incomplete or invalid structured JSON after a retry.")
 

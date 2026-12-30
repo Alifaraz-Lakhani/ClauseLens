@@ -5,10 +5,12 @@ from typing import Protocol, TypeVar
 from .agents import AgentError
 from .documents import parse_contract, parse_playbook, read_document
 from .models import (
-    Check, CheckState as State, ClauseReview, Confidence, Decision, Detection, Draft, Drafts,
+    Check, CheckState as State, Clause, ClauseReview, Confidence, Decision, Detection, Draft, Drafts,
     Finding, Observation, Rule, Run, Stage,
 )
-from .validation import applicability, assess_pair, check_replacement, limit_from, numeric_check
+from .validation import (
+    applicability, assess_pair, check_replacement, document_conflicts, limit_from, numeric_check, numeric_edit_guidance,
+)
 
 T = TypeVar("T")
 
@@ -40,13 +42,17 @@ def _flag(detail: str, name: str, rule=None) -> Finding:
 
 
 def _repair_checks(review: ClauseReview) -> list[Check]:
+    numeric_draft = any(check.name.startswith("Draft threshold") for check in review.draft_checks)
     return [
         check for check in review.draft_checks
-        if check.state != State.PASSED and check.name.startswith(("Draft threshold", "Draft cancellation"))
+        if check.state != State.PASSED and (
+            check.name.startswith(("Draft threshold", "Draft cancellation"))
+            or (numeric_draft and check.name == "Draft preservation")
+        )
     ]
 
 
-def _target(review: ClauseReview, repair: bool) -> dict:
+def _target(review: ClauseReview, repair: bool, rules: dict[str, Rule]) -> dict:
     target = {
         "clause": review.clause.model_dump(),
         "validated_issues": [
@@ -57,18 +63,31 @@ def _target(review: ClauseReview, repair: bool) -> dict:
             for finding in review.findings if not finding.draft_eligible
         ],
     }
+    guidance = [
+        edit for finding in review.findings
+        if finding.draft_eligible and finding.confidence == Confidence.VERIFIED and finding.rule_id in rules
+        if (edit := numeric_edit_guidance(review.clause, rules[finding.rule_id]))
+    ]
+    if guidance:
+        target["checked_quantity_edits"] = guidance
     if repair:
         target["previous_draft"] = review.replacement
         target["validation_feedback"] = [check.model_dump(mode="json") for check in _repair_checks(review)]
     return target
 
 
-def _evaluate_draft(review: ClauseReview, draft: Draft, rules: list[Rule]) -> None:
+def _evaluate_draft(review: ClauseReview, draft: Draft, rules: list[Rule], clauses: list[Clause]) -> None:
     review.replacement = draft.replacement
     targeted = {finding.rule_id for finding in review.findings if finding.draft_eligible}
     review.draft_checks = check_replacement(review.clause, draft.replacement, rules, targeted)
     if draft.unresolved:
         review.draft_checks.append(Check(name="Drafting context", state=State.REVIEW, detail=draft.unresolved))
+    if can_accept(review):
+        substituted = [
+            clause.model_copy(update={"text": draft.replacement}) if clause.id == draft.clause_id else clause
+            for clause in clauses
+        ]
+        review.draft_checks.extend(document_conflicts(substituted).get(draft.clause_id, []))
 
 
 def analyze(
@@ -142,6 +161,12 @@ def analyze(
         "Complete" if detection_ok else "Attention",
     )
 
+    contradictions = document_conflicts(clauses)
+    stage(
+        "Document consistency",
+        f"Local timing checks flagged {len(contradictions)} sections with incompatible obligations.",
+        "Attention" if contradictions else "Complete",
+    )
     located_rules = set()
     for review in run.reviews:
         clause = review.clause
@@ -149,6 +174,11 @@ def analyze(
             review.findings.append(_flag("Agent 1 did not return a complete review for this clause.", "Detection coverage"))
         if clause.id in suspect_clauses:
             review.findings.append(_flag("Agent 1 returned invalid or conflicting identifiers.", "Source lookup"))
+        for check in contradictions.get(clause.id, []):
+            review.findings.append(Finding(
+                clause_id=clause.id, risk="Confirm which of the conflicting terms governs before drafting.",
+                confidence=Confidence.REVIEW, checks=[check],
+            ))
         for rule in rules:
             source = observations.get((clause.id, rule.id), [])
             scope = local_scope[clause.id, rule.id]
@@ -169,7 +199,8 @@ def analyze(
                 only_numeric = limit and numeric_check(clause.text, limit).outcome == "aligned"
                 if not only_numeric or limit.topic == "renewal":
                     review.findings.append(_flag("Agent 1 did not assess this applicable rule.", "Rule assessment", rule))
-            if scope == State.PASSED:
+            if (scope == State.PASSED and clause.id not in contradictions
+                    and (not finding or finding.confidence != Confidence.REVIEW)):
                 limit, _ = limit_from(rule)
                 if limit:
                     comparison = numeric_check(clause.text, limit)
@@ -207,6 +238,7 @@ def analyze(
     targets = [
         review for review in run.reviews
         if review.clause.id in analyzed and review.clause.id not in suspect_clauses
+        and review.clause.id not in contradictions
         and any(finding.draft_eligible for finding in review.findings)
     ]
     if not targets:
@@ -222,7 +254,7 @@ def analyze(
             try:
                 result = agents.draft({
                     "party_context": preamble, "rules": serialized_rules,
-                    "targets": [_target(review, repair) for review in batch],
+                    "targets": [_target(review, repair, rule_map) for review in batch],
                 })
             except AgentError as exc:
                 phase = "Draft repair" if repair else "Drafting"
@@ -252,7 +284,7 @@ def analyze(
             ))
             continue
 
-        _evaluate_draft(review, draft, rules)
+        _evaluate_draft(review, draft, rules, clauses)
     repairable = [review for review in targets if _repair_checks(review)]
     if repairable:
         repairs = draft_targets(repairable, repair=True)
@@ -261,7 +293,7 @@ def analyze(
             repair = repairs.get(review.clause.id)
             if repair:
                 candidate = review.model_copy()
-                _evaluate_draft(candidate, repair, rules)
+                _evaluate_draft(candidate, repair, rules, clauses)
                 if can_accept(candidate):
                     review.replacement = candidate.replacement
                     review.draft_checks = candidate.draft_checks
@@ -284,7 +316,7 @@ def analyze(
 
 
 def can_accept(review: ClauseReview) -> bool:
-    blocked = {"Draft completeness", "Drafting context", "Replacement language"}
+    blocked = {"Draft completeness", "Drafting context", "Replacement language", "Draft preservation", "Document consistency"}
     return bool(review.replacement) and not any(
         check.state == State.FAILED or (check.state == State.REVIEW and (
             check.name in blocked or check.name.startswith(("Draft threshold", "Draft cancellation", "Draft venue"))

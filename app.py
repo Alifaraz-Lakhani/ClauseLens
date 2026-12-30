@@ -117,11 +117,16 @@ def _results(run):
 
     heading, download = st.columns([3, 1], vertical_alignment="center")
     heading.subheader("Clause review")
-    download.download_button(
-        "Download DOCX report", data=render_report(run), file_name="ClauseLens-review.docx",
-        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        use_container_width=True, on_click="ignore",
-    )
+    try:
+        report = render_report(run)
+    except Exception:
+        download.warning("The Word report could not be generated. Review results are still available below.")
+    else:
+        download.download_button(
+            "Download DOCX report", data=report, file_name="ClauseLens-review.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            use_container_width=True, on_click="ignore",
+        )
     left, right = st.columns(2)
     severity = left.selectbox("Severity", ["All severities", *[item.value for item in SEVERITIES]])
     status = right.selectbox("Review status", [

@@ -10,7 +10,12 @@ from clauselens.report import render_report
 PAYMENT = "1. Payment. Customer shall pay outstanding invoices within 15 days of receipt."
 RULE = "Payment terms must be Net 30 or longer."
 REPLACEMENT = PAYMENT.replace("15 days", "30 days")
-CONTRACT = ("contract.txt", f"{PAYMENT}\n\nReference findings\nSecret expected result.".encode())
+CONTRACT = (
+    "contract.txt",
+    (f"Track B — Sample Input Pack: Redlining\n2. Standard contract playbook\n{RULE}\n"
+     f"3. Sample counterparty-proposed contract\n{PAYMENT}\n"
+     "4. Reference findings\nSecret expected result.").encode(),
+)
 PLAYBOOK = ("playbook.txt", RULE.encode())
 
 

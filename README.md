@@ -25,7 +25,7 @@ On macOS or Linux, use `.venv/bin/python`. Open `http://localhost:8501`. Select 
 
 1. **Parse** extracts clauses and keeps source numbering when present. Write playbook rules on separate lines, as bullets, or in the first column of a DOCX rules table.
 2. **Agent 1** compares clauses to playbook rules. It returns source IDs, exact evidence, a disposition, a business-risk explanation, and a severity in a Pydantic-validated response.
-3. **Local validation** checks the quotes and IDs against the input and independently compares supported liability caps, notice periods, and payment terms. It records mismatches, ambiguities, and rules without a located clause.
+3. **Local validation** checks the quotes and their relevance, binds supported numeric terms to their stated obligations, and compares matching timing obligations across the whole document. It records mismatches, ambiguities, and rules without a located clause.
 4. **Agent 2** receives the validated findings and drafts one complete replacement per eligible clause. A clause with multiple related findings receives one combined draft.
 5. **Draft validation and review** recheck supported thresholds, including ones that were already satisfied, and flag unresolved drafting inputs. Agent 2 gets one repair attempt when a numeric or renewal-cancellation check flags its draft. The user accepts or rejects eligible drafts, queues work for review, and exports a DOCX report containing the evidence, checks, and decisions.
 
@@ -36,7 +36,7 @@ For the original Track B sample, a three-month liability cap satisfies the playb
 ### MVP scope
 
 - The app accepts up to 2 MB per file, 40 contract sections, 24 playbook rules, 17,000 contract characters, and 7,000 playbook characters. It handles main-body DOCX text and tables. Use a plain-text excerpt for scanned documents, redline revision markup, or complex layouts.
-- Numeric automation covers the four documented subjects and common day, month, and net-payment expressions. Conditional terms, cross-references, conflicting quantities, and unrecognized scopes can require manual review.
+- Numeric automation covers the four documented subjects and common day, month, and Net payment expressions. Conditional terms, cross-references, conflicting quantities, and unrecognized scopes can require manual review. Drafts that change wording beyond verifiable edits remain available for inspection with acceptance blocked.
 - The Word export is a review report with original and proposed clause language and the human decision. Decisions live in the Streamlit session.
 - The server sends extracted review text to Groq. Keep interviews and public deployments on synthetic data.
 

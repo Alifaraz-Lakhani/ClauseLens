@@ -5,6 +5,8 @@ import pytest
 from groq import RateLimitError
 
 from clauselens.agents import AgentError, GroqAgents
+from clauselens.models import Decision
+from clauselens.pipeline import analyze
 
 
 def response(content):
@@ -42,3 +44,26 @@ def test_long_rate_limit_returns_actionable_error_without_waiting(monkeypatch):
     monkeypatch.setattr(agents.client.chat.completions, "create", create)
     with pytest.raises(AgentError, match="rate limit"):
         agents.detect({})
+
+
+def test_null_choices_are_retried_and_keep_the_clause_in_review(monkeypatch):
+    agents = GroqAgents("test-key", "test-model")
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(choices=None)
+
+    monkeypatch.setattr(agents.client.models, "list", lambda: SimpleNamespace(
+        data=[SimpleNamespace(id="test-model", active=True)],
+    ))
+    monkeypatch.setattr(agents.client.chat.completions, "create", create)
+    run = analyze(
+        ("contract.txt", b"1. Payment. Invoices are payable within 15 days."),
+        ("playbook.txt", b"Payment terms must be Net 30 or longer."),
+        agents,
+    )
+    assert len(calls) == 2
+    assert "invalid structured JSON" in run.errors[0]
+    assert run.reviews[0].decision == Decision.REVIEW
+    assert not run.reviews[0].replacement
