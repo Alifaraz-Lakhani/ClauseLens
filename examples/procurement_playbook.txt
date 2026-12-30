@@ -1,0 +1,9 @@
+Procurement Playbook
+
+1. Termination for convenience requires at least 30 days' written notice.
+2. Auto-renewal requires at least 30 days' written notice of non-renewal and cancellation without penalty.
+3. Payment terms should be Net 30 or longer. Shorter terms need escalation.
+4. The liability cap must not exceed 12 months of fees paid under the agreement.
+5. Indemnification must be mutual.
+6. Customer must retain ownership of all Customer data processed under the agreement.
+7. Governing law and jurisdiction must be mutually neutral or Customer-favorable.

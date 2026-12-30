@@ -1,0 +1,10 @@
+Vendor Services Agreement
+This agreement is between Northwind Services ("Vendor") and Acme Procurement ("Customer").
+
+1. Term and Termination. The agreement automatically renews for successive twelve-month periods unless either party gives written notice of non-renewal at least 10 days before the end of the term. Either party may terminate for convenience upon 7 days' written notice.
+2. Payment. Customer shall pay all invoices within 15 days of receipt. Late payments bear interest at 1% per month.
+3. Limitation of Liability. Vendor's total liability shall not exceed the fees paid by Customer in the three (3) months preceding the claim.
+4. Indemnification. Customer shall defend and indemnify Vendor against third-party claims arising from Customer's breach of the agreement. Vendor has no indemnification obligation to Customer.
+5. Data Ownership. Vendor owns all Customer data processed in connection with the services.
+6. Governing Law. The agreement is governed by the laws of Vendor's headquarters jurisdiction, whose courts have exclusive jurisdiction.
+7. Confidentiality. Each party shall protect the other party's confidential information with reasonable care.
