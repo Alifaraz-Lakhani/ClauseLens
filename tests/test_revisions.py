@@ -1,11 +1,12 @@
 from io import BytesIO
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
 import pytest
 from docx import Document
 from streamlit.testing.v1 import AppTest
 
-from clauselens import agents, report
+from clauselens import agents, models, report
 from clauselens.models import Check, CheckState, Decision, Detection, Drafts
 from clauselens.pipeline import analyze, can_accept, revise_clause
 
@@ -93,6 +94,37 @@ def test_reviewer_note_cannot_clear_a_separate_external_approval_question(run):
     revise_clause(run, "C01", PAYMENT.replace("30 days", "[days] days"), {"days": "45"}, "Chosen period.")
     assert any(c.name == "Drafting context" and "side agreement" in c.detail for c in review.draft_checks)
     assert review.decision == Decision.REVIEW and not can_accept(review)
+
+
+@pytest.mark.parametrize("already_edited", [False, True])
+def test_reviewer_can_apply_after_streamlit_reloads_model_classes(run, already_edited):
+    review = run.reviews[0]
+    if already_edited:
+        revise_clause(run, "C01", PAYMENT.replace("30 days", "35 days"), {}, "")
+        review = run.reviews[0]
+    spec = spec_from_file_location("reloaded_clauselens_models", models.__file__)
+    reloaded = module_from_spec(spec)
+    spec.loader.exec_module(reloaded)
+    from clauselens import pipeline
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(pipeline, "ReviewerRevision", reloaded.ReviewerRevision)
+        revise_clause(run, "C01", PAYMENT.replace("30 days", "40 days"), {}, "")
+    assert review.replacement == PAYMENT.replace("30 days", "40 days")
+    assert review.revision.ai_language == PAYMENT
+    assert type(review.revision.ai_checks[0]) is reloaded.Check
+    assert can_accept(review)
+    review.decision = Decision.ACCEPTED
+    revise_clause(run, "C01", review.replacement, {}, "")
+    assert review.decision == Decision.ACCEPTED
+
+
+def test_optional_reviewer_inputs_can_be_unset(run):
+    template = PAYMENT.replace("30 days", "[days] days")
+    revise_clause(run, "C01", template, {"days": None}, None)
+    review = run.reviews[0]
+    assert review.replacement == template
+    assert review.revision.note == "" and not review.revision.inputs
+    assert not can_accept(review)
 
 
 def test_streamlit_upload_edit_resolve_revalidate_accept_and_export(monkeypatch):

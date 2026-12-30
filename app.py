@@ -99,7 +99,10 @@ def _slot_key(key, label):
 
 
 def _commit_edit(run, clause_id, key):
-    template = st.session_state[f"language-{key}"]
+    template = st.session_state.get(f"language-{key}")
+    if template is None:
+        st.warning("Open the replacement editor and try applying your edit again.")
+        return
     inputs = {
         label: st.session_state.get(_slot_key(key, label), "")
         for label in PLACEHOLDER.findall(template)

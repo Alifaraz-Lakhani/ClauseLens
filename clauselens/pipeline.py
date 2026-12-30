@@ -331,21 +331,27 @@ def can_accept(review: ClauseReview) -> bool:
 PLACEHOLDER = re.compile(r"\[([^\[\]\r\n]{1,120})\]")
 
 
-def revise_clause(run: Run, clause_id: str, template: str, inputs: dict[str, str], note: str) -> None:
+def revise_clause(run: Run, clause_id: str, template: str, inputs: dict[str, str | None], note: str | None) -> None:
     """Commit one reviewer edit and recheck it locally against the original sources."""
     review = next(item for item in run.reviews if item.clause.id == clause_id)
     previous = review.revision
     if previous is None and not review.replacement:
         raise ValueError("A proposed replacement is required before editing.")
     slots = set(PLACEHOLDER.findall(template))
-    values = {key: value.strip() for key, value in inputs.items() if key in slots and value.strip()}
+    values = {key: value.strip() for key, value in inputs.items() if key in slots and value and value.strip()}
     language = PLACEHOLDER.sub(lambda match: values.get(match[1], match[0]), template).strip()
-    revision = ReviewerRevision(
-        ai_language=previous.ai_language if previous else review.replacement,
-        ai_checks=previous.ai_checks if previous else list(review.draft_checks),
-        template=template, inputs=values, note=note,
-    )
-    if revision == previous or (not previous and language == review.replacement and not values and not note.strip()):
+    ai_checks = previous.ai_checks if previous else review.draft_checks
+    # A Streamlit session can hold checks created before the model module reloaded.
+    revision = ReviewerRevision.model_validate({
+        "ai_language": previous.ai_language if previous else review.replacement,
+        "ai_checks": [check.model_dump(mode="json") for check in ai_checks],
+        "template": template,
+        "inputs": values,
+        "note": note or "",
+    })
+    if previous and revision.model_dump() == previous.model_dump():
+        return
+    if not previous and language == review.replacement and not values and not revision.note:
         return
     review.revision = revision
     review.decision = Decision.REVIEW
