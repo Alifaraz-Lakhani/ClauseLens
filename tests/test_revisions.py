@@ -117,7 +117,11 @@ def test_streamlit_upload_edit_resolve_revalidate_accept_and_export(monkeypatch)
     app.text_area(key="language-1-C01").set_value(PAYMENT.replace("30 days", "12 days")).run()
     assert app.session_state["run"].reviews[0].decision == Decision.REVIEW
     assert app.button(key="accept-1-C01").disabled
-    app.text_area(key="language-1-C01").set_value(PAYMENT.replace("30 days", "40 days")).run()
+    updated_payment = PAYMENT.replace("30 days", "40 days")
+    app.text_area(key="language-1-C01").set_value(updated_payment)
+    app.button(key="apply-1-C01").click().run()
+    assert app.session_state["run"].reviews[0].replacement == updated_payment
+    assert any("<ins>40</ins>" in element.value for element in app.markdown)
     app.button(key="accept-1-C01").click().run()
     app.checkbox(key="edit-1-C02").check().run()
     app.text_input[0].set_value("Delaware").run()

@@ -115,7 +115,7 @@ def _editor(run, review, key):
     template = st.text_area(
         "Replacement language", value=revision.template if revision else review.replacement,
         key=f"language-{key}", max_chars=9000, height=140,
-        help="Commit an edit to revalidate it and reset the previous decision.", **callback,
+        help="Changes update the redline and rerun validation. A change resets the previous decision.", **callback,
     )
     for label in dict.fromkeys(PLACEHOLDER.findall(template)):
         st.text(f"Value for [{label}]")
@@ -128,7 +128,8 @@ def _editor(run, review, key):
         help="Record the missing information and how you confirmed it against the playbook.",
         max_chars=1500, **callback,
     )
-    st.caption("Reviewer-provided facts are recorded as human input. Qualitative judgments may still require review.")
+    st.button("Apply to redline", key=f"apply-{key}", on_click=_commit_edit, args=(run, review.clause.id, key))
+    st.caption("The redline compares the replacement with the original contract. Reviewer context appears in the Word report.")
 
 
 def _results(run):
